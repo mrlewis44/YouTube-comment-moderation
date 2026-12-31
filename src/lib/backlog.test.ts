@@ -56,3 +56,12 @@ test("unanswered counts per channel", () => {
   ]);
   assert.deepEqual(counts, { needsReply: 3, questions: 2, opportunities: 1 });
 });
+
+test("a lead older than FRESH_LEAD_DAYS drops to its category tier when now is given", () => {
+  const now = new Date("2026-12-30T00:00:00Z");
+  const old = base({ id: "old-lead", opportunityType: "loan", opportunityScore: 0.9, publishedAt: "2026-11-01T00:00:00Z" });
+  const fresh = base({ id: "fresh-q", isQuestion: true, publishedAt: "2026-12-29T00:00:00Z" });
+  assert.equal(backlogTier(old), 0);
+  assert.equal(backlogTier(old, now), 2);
+  assert.deepEqual(sortBacklog([old, fresh], now).map((i) => i.id), ["fresh-q", "old-lead"]);
+});

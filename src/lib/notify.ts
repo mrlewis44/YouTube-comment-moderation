@@ -130,4 +130,22 @@ export async function notifyOpportunity(
   }
 }
 
+/**
+ * A plain-text system notice (for example, triage is blocked). Same webhook as
+ * the lead cards. Never throws.
+ */
+export async function sendChatText(text: string): Promise<{ sent: boolean; reason?: string }> {
+  if (!ENV.googleChatWebhookUrl) return { sent: false, reason: "no webhook configured" };
+  try {
+    const res = await fetch(ENV.googleChatWebhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ text }),
+    });
+    return res.ok ? { sent: true } : { sent: false, reason: `chat webhook ${res.status}` };
+  } catch (err) {
+    return { sent: false, reason: err instanceof Error ? err.message : "send failed" };
+  }
+}
+
 export { OPPORTUNITY_LABELS };

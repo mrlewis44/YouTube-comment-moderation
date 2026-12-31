@@ -48,6 +48,18 @@ export function isOpportunityItem(item: Pick<BacklogItem, "opportunityType" | "o
 }
 
 /**
+ * A lead only holds the top of the queue for this long. After that it sorts
+ * with its category, so weeks-old leads do not sit above every new comment.
+ */
+export const FRESH_LEAD_DAYS = 21;
+
+function isFreshLead(item: BacklogItem, now?: Date): boolean {
+  if (!isOpportunityItem(item)) return false;
+  if (!now) return true;
+  return now.getTime() - Date.parse(item.publishedAt) <= FRESH_LEAD_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/**
  * Lower tier sorts first.
  *   0 opportunity (any category except political/spam/troll, which the
  *     categorizer always scores none anyway)
@@ -57,8 +69,8 @@ export function isOpportunityItem(item: Pick<BacklogItem, "opportunityType" | "o
  *   4 delete_troll, 5 delete_spam (moderation)
  *   6 ignore
  */
-export function backlogTier(item: BacklogItem): number {
-  if (isOpportunityItem(item) && item.category !== "delete_spam" && item.category !== "delete_troll") return 0;
+export function backlogTier(item: BacklogItem, now?: Date): number {
+  if (isFreshLead(item, now) && item.category !== "delete_spam" && item.category !== "delete_troll") return 0;
   switch (item.category) {
     case "respond":
       return isQuestionItem(item) ? 1 : 2;
@@ -73,9 +85,9 @@ export function backlogTier(item: BacklogItem): number {
   }
 }
 
-export function compareBacklog(a: BacklogItem, b: BacklogItem): number {
-  const ta = backlogTier(a);
-  const tb = backlogTier(b);
+export function compareBacklog(a: BacklogItem, b: BacklogItem, now?: Date): number {
+  const ta = backlogTier(a, now);
+  const tb = backlogTier(b, now);
   if (ta !== tb) return ta - tb;
   if (ta === 0) {
     const s = (b.opportunityScore ?? 0) - (a.opportunityScore ?? 0);
@@ -86,8 +98,9 @@ export function compareBacklog(a: BacklogItem, b: BacklogItem): number {
   return (b.likeCount ?? 0) - (a.likeCount ?? 0);
 }
 
-export function sortBacklog<T extends BacklogItem>(items: T[]): T[] {
-  return [...items].sort(compareBacklog);
+/** Pass `now` to let leads older than FRESH_LEAD_DAYS drop to their category tier. */
+export function sortBacklog<T extends BacklogItem>(items: T[], now?: Date): T[] {
+  return [...items].sort((a, b) => compareBacklog(a, b, now));
 }
 
 export type UnansweredCounts = {

@@ -50,7 +50,7 @@ import {
   threadsNeedingFullReplies,
   type NormalizedComment,
 } from "./ingest-core";
-import { notifyAndRecord } from "./alert-health";
+import { noteTriageHealth, notifyAndRecord } from "./alert-health";
 import { REVERSIBLE_HIDE, type RawCommentThread, type YouTubeClient } from "./youtube";
 import { YouTubeApiError, friendlyYouTubeError } from "./youtube-errors";
 
@@ -119,6 +119,13 @@ export async function runSync(
   for (const ctx of ctxs) {
     await finishChannel(ctx);
     summaries.push(ctx.summary);
+  }
+
+  // Chat alert when Claude is refusing every call, and an all-clear once it is back.
+  const fatal = triageable.length ? summaries.find((s) => s.errorKind === "claude")?.error ?? null : null;
+  const triedClaude = summaries.some((s) => s.errorKind === "claude" || s.triaged > 0);
+  if (fatal || triedClaude) {
+    await noteTriageHealth(fatal, summaries.reduce((n, s) => n + s.remaining, 0));
   }
   return summaries;
 }
@@ -329,7 +336,31 @@ async function fetchPhase(ctx: ChannelCtx) {
         );
       }
     }
-    ctx.summary.resolved = resolvedCount;
+    // Pending comments older than the window are never re-fetched, so a later
+    // reply from a host would never clear them. Retire them instead.
+    const aged = await db
+      .update(commentReviews)
+      .set({ status: "resolved", reviewedBy: "system:aged-out", reviewedAt: now })
+      .where(
+        and(
+          eq(commentReviews.status, "pending"),
+          inArray(
+            commentReviews.commentId,
+            db
+              .select({ id: comments.id })
+              .from(comments)
+              .where(and(eq(comments.channelId, row.id), lt(comments.publishedAt, backlogCutoff(now, BACKLOG_DAYS)))),
+          ),
+        ),
+      )
+      .returning({ id: commentReviews.id });
+    if (aged.length) {
+      await db.insert(actionLog).values(
+        aged.map((u) => ({ commentReviewId: u.id, actionType: "resolved_aged_out", performedBy: "system" })),
+      );
+      console.log(`[cron ingest] ${ctx.key}: retired ${aged.length} pending comments older than ${BACKLOG_DAYS} days`);
+    }
+    ctx.summary.resolved = resolvedCount + aged.length;
   } catch (err) {
     setError(ctx, err instanceof YouTubeApiError ? err.kind : "other", friendlyYouTubeError(err, meta.displayName));
     await noteTokenHealth(row.id, meta.displayName, err);

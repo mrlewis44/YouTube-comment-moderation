@@ -38,9 +38,16 @@ export async function POST(req: Request) {
       text: input.text,
       actor: { email: session.user.email, channels: session.user.channels },
     });
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.httpStatus });
+    // One line per click so a reply that did not post can be traced in the logs.
+    const tag = `[review action] review=${input.reviewId} action=${input.action} by=${session.user.email}`;
+    if (!result.ok) {
+      console.error(`${tag} FAILED ${result.httpStatus}: ${result.error}`);
+      return NextResponse.json({ error: result.error }, { status: result.httpStatus });
+    }
+    console.log(`${tag} ok status=${result.status}`);
     return NextResponse.json(result);
   } catch (err) {
+    console.error(`[review action] review=${input.reviewId} action=${input.action} ERROR: ${err instanceof Error ? err.message : err}`);
     return NextResponse.json({ error: err instanceof Error ? err.message : "Action failed" }, { status: 500 });
   }
 }

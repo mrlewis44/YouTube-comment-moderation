@@ -110,7 +110,7 @@ export async function loadQueue(accessible: ChannelKey[]): Promise<QueueData> {
     const counts: Partial<Record<ChannelKey, UnansweredCounts>> = {};
     for (const key of accessible) counts[key] = unansweredCounts(items.filter((i) => i.channel === key));
 
-    return { dbOk: true, items: sortBacklog(items), counts, truncated: rows.length >= LIMIT };
+    return { dbOk: true, items: sortBacklog(items, new Date()), counts, truncated: rows.length >= LIMIT };
   } catch {
     return empty;
   }

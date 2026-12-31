@@ -11,7 +11,7 @@ import { ActivityList } from "@/components/ActivityList";
 import { AutopilotPanel, type AutopilotView } from "@/components/AutopilotPanel";
 import { AuthorsPanel } from "@/components/AuthorsPanel";
 import { AlertHealthPanel } from "@/components/AlertHealthPanel";
-import { loadAlertHealth } from "@/lib/alert-health";
+import { loadAlertHealth, loadTriageBlockedSince } from "@/lib/alert-health";
 import { ENV } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -35,11 +35,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
   const tab: Tab = (TABS.find((t) => t.key === tabParam)?.key ?? "queue") as Tab;
   const now = Date.now();
 
-  const [queue, health, alertHealth] = await Promise.all([
+  const [queue, health, alertHealth, triageBlockedSince] = await Promise.all([
     loadQueue(channels),
     loadChannelHealth(channels),
     isAdmin ? loadAlertHealth(!!ENV.googleChatWebhookUrl) : Promise.resolve(null),
+    loadTriageBlockedSince(),
   ]);
+  const triageProblem = triageBlockedSince
+    ? health?.map((h) => h.lastError).find((e) => !!e && /anthropic|claude/i.test(e)) ?? "Claude is not answering."
+    : null;
 
   // Samples only before anything is live: no database, or no channel connected
   // and nothing stored. An empty live queue stays empty (everything handled).
@@ -85,6 +89,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
           </form>
         </div>
       </header>
+
+      {triageProblem && (
+        <div role="alert" className="mb-5 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+          <p className="font-semibold">New comments are not reaching this queue.</p>
+          <p className="mt-1">
+            {triageProblem} Since {new Date(triageBlockedSince!).toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" })} PT,
+            comments are being saved but not sorted, so they stay hidden until this is fixed. They will show up on the next sync after it is.
+          </p>
+        </div>
+      )}
 
       <ChannelHealthPanel health={health} counts={queue.counts} isAdmin={isAdmin} now={now} />
       {isAdmin && <AlertHealthPanel health={alertHealth} now={now} />}
